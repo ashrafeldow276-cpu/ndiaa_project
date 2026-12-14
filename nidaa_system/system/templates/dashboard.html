@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>نظام نداء - لوحة المتابعة</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+*{box-sizing:border-box;font-family:sans-serif}
+html{scroll-behavior:smooth}
+body{margin:0;background:#f0f6ff;display:flex;align-items:flex-start;min-height:100vh;overflow-x:hidden}
+.sidebar{width:235px;flex-shrink:0;background:#0f2a52;color:#fff;position:sticky;top:0;height:100vh;overflow-y:auto;padding:20px 12px;z-index:900}
+.sidebar-head{text-align:center}
+.sidebar-head h2{margin:0 0 6px}
+.sidebar-head p{margin:0 0 14px;font-size:13px}
+.menu-toggle{display:none}
+.sidebar a{display:block;color:#fff;text-decoration:none;padding:12px;border-radius:10px;margin:5px 0;transition:background .15s}
+.sidebar a.active,.sidebar a:hover{background:#1d4e9e}
+.main{flex:1;min-width:0;width:100%;padding:20px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin:20px 0}
+.card{padding:20px;border-radius:12px;color:#fff;text-align:center}
+.card b{font-size:34px;display:block}
+.red{background:#e63946}.orange{background:#f4a261}.green{background:#2a9d5c}.blue{background:#dbeafe;color:#0f2a52}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+.box{background:#fff;padding:20px;border-radius:12px;min-width:0;overflow:hidden}
+.row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #eee}
+.btn{padding:12px 20px;border:none;border-radius:10px;background:#0f2a52;color:#fff;cursor:pointer;font-size:15px}
+.analyze-btn{background:#167a50}
+input,select{width:100%;padding:11px;margin:7px 0;border:1px solid #ccc;border-radius:8px}
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);justify-content:center;align-items:center;padding:12px;z-index:1000}
+.modal-content{background:#fff;padding:25px;border-radius:14px;width:480px;max-width:94vw;max-height:90vh;overflow:auto}
+.notice{padding:12px;margin:15px 0;border-radius:8px;background:#e7f5ec;color:#176b39;font-weight:bold}
+#map{height:320px;border-radius:12px;margin-top:12px;z-index:1}
+.table-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{width:100%;min-width:680px;border-collapse:collapse;margin-top:10px}
+th,td{padding:10px;text-align:right;border-bottom:1px solid #eee;font-size:14px}
+th{background:#f0f6ff;white-space:nowrap}
+.badge{padding:4px 10px;border-radius:20px;font-size:12px;color:#fff;white-space:nowrap}
+.badge-urgent{background:#e63946}.badge-low{background:#2a9d5c}.badge-medium{background:#f4a261}.badge-unclear{background:#888}
+.clickable{cursor:pointer}
+.clickable:hover{background:#f0f6ff}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.filters input{flex:2;min-width:180px}
+.filters select{flex:1;min-width:140px}
+.detail-row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid #eee}
+.notif-badge{background:#e63946;color:#fff;border-radius:50%;padding:2px 7px;font-size:12px;font-weight:bold}
+.notif-item{padding:10px;border-bottom:1px solid #eee;cursor:pointer}
+.notif-item:hover{background:#f0f6ff}
+.notif-item.unread{background:#eaf2ff}
+@media(max-width:1024px){
+.sidebar{width:200px}
+.cards{grid-template-columns:repeat(2,1fr)}
+.grid{grid-template-columns:1fr}
+}
+@media(max-width:768px){
+body{flex-direction:column}
+.sidebar{position:sticky;top:0;width:100%;height:auto;max-height:85vh;padding:10px 14px}
+.sidebar-head{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:right}
+.sidebar-head h2{font-size:18px;margin:0}
+.sidebar-head p{margin:2px 0 0;font-size:12px}
+.menu-toggle{display:inline-flex;align-items:center;justify-content:center;background:#1d4e9e;color:#fff;border:none;border-radius:8px;padding:8px 12px;font-size:18px;cursor:pointer}
+.sidebar-nav{display:none;margin-top:10px;border-top:1px solid rgba(255,255,255,.15);padding-top:8px}
+.sidebar.open .sidebar-nav{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+.sidebar a{margin:0;padding:10px;font-size:14px}
+.main{padding:12px}
+.top h1{font-size:20px;margin:4px 0}
+.btn{padding:10px 14px;font-size:14px}
+.box{padding:14px}
+#map{height:250px}
+.filters{flex-direction:column}
+.modal-content{padding:18px}
+}
+@media(max-width:440px){
+.cards{grid-template-columns:1fr}
+.sidebar.open .sidebar-nav{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div class="sidebar" id="sidebar">
+<div class="sidebar-head">
+<div>
+<h2>👤 نظام نداء</h2>
+<p><b id="sidebar-role">لوحة المتابعة</b><br><span id="sidebar-user">...</span></p>
+</div>
+<button type="button" class="menu-toggle" onclick="toggleSidebar()" aria-label="القائمة">☰</button>
+</div>
+<nav class="sidebar-nav" id="sidebar-nav">
+<a class="active" href="/dashboard" onclick="closeSidebar()">🏠 الرئيسية</a>
+<a id="side-new-report" href="/intake" onclick="closeSidebar()">➕ بلاغ جديد</a>
+<a href="#reports-section" onclick="closeSidebar()">🔔 البلاغات</a>
+<a href="#map-section" onclick="closeSidebar()">🗺️ الخريطة</a>
+<a href="#reports-section" onclick="closeSidebar()">📄 التقارير</a>
+<a id="side-users-link" href="/user-page" onclick="closeSidebar()">👥 إدارة المستخدمين</a>
+</nav>
+</div>
+<div class="main">
+<div class="top">
+<h1>لوحة المتابعة الرئيسية</h1>
+<div style="display:flex;gap:10px;flex-wrap:wrap">
+<button class="btn" onclick="openNotifModal()">🔔 التنبيهات <span id="notif-count-top" class="notif-badge" style="display:none">0</span></button>
+<form id="form-analyze" action="/analyze" method="POST">
+<button class="btn analyze-btn" type="submit">🤖 تحليل منشورات الاستغاثة</button>
+</form>
+<button id="btn-new-report" class="btn" style="background:#167a50" onclick="window.location.href='/intake'">+ بلاغ جديد</button>
+<button id="btn-add-user" class="btn" onclick="openModal()">+ إضافة مستخدم</button>
+</div>
+</div>
+{% with messages = get_flashed_messages(with_categories=true) %}
+{% for category, message in messages %}
+<div class="notice">{{ message }}</div>
+{% endfor %}
+{% endwith %}
+<div style="background:#0f2a52;color:#fff;padding:14px 18px;border-radius:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:15px">
+<span>👤 أنت مسجل كـ: <b id="current-user-name">جاري التحميل...</b> | الجهة: <b id="current-user-role">...</b></span>
+<span id="role-msg" style="font-weight:bold;color:#ffd166"></span>
+<button onclick="doLogout()" style="color:#fff;background:#e63946;padding:8px 16px;border-radius:8px;border:none;cursor:pointer">خروج</button>
+</div>
+<div id="fb-token-alert" style="display:none;background:#fef2f2;border:1px solid #ef4444;color:#991b1b;padding:12px 16px;border-radius:10px;margin-bottom:15px;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+<span>⚠️ <b>تنبيه اتصال فيسبوك:</b> <span id="fb-token-alert-msg"></span></span>
+<a href="/intake/facebook" style="background:#dc2626;color:#fff;padding:7px 14px;border-radius:8px;text-decoration:none;font-size:14px;font-weight:bold">تحديث التوكن / فحص الربط</a>
+</div>
+<div class="cards">
+<div class="card blue"><span>📄 إجمالي البلاغات</span><b id="stat-total">...</b><small>بلاغ خلال الفترة الحالية</small></div>
+<div class="card red"><span>⚠️ حالات عاجلة</span><b id="stat-urgent">...</b><small>من إجمالي البلاغات</small></div>
+<div class="card orange"><span>🕒 حالات متوسطة</span><b id="stat-medium">...</b><small>من إجمالي البلاغات</small></div>
+<div class="card green"><span>✅ حالات منخفضة</span><b id="stat-low">...</b><small>من إجمالي البلاغات</small></div>
+</div>
+<div class="grid">
+<div class="box">
+<h3>توزيع البلاغات حسب النوع</h3>
+<canvas id="typeChart" style="max-height:230px"></canvas>
+<div id="by-type"><p>جاري التحميل...</p></div>
+<p id="msg" style="color:green;font-weight:bold"></p>
+</div>
+<div class="box">
+<h3>مستوى الخطورة</h3>
+<canvas id="sevChart" style="max-height:230px"></canvas>
+<div id="by-sev"></div>
+</div>
+</div>
+<div id="map-section" class="box" style="margin-top:15px">
+<h3>🗺️ خريطة البلاغات - السودان</h3>
+<p>🔴 عاجلة &nbsp; 🟠 متوسطة &nbsp; 🟢 منخفضة</p>
+<div id="map"></div>
+<p id="map-msg" style="color:#666;font-size:13px">الخرطوم - دارفور - كردفان - الجزيرة - كسلا - النيل الأبيض - الشمالية - نهر النيل</p>
+</div>
+<div id="reports-section" class="box" style="margin-top:15px">
+<h3>📋 آخر البلاغات - اضغط على أي بلاغ للتفاصيل</h3>
+<div class="filters">
+<input id="search" placeholder="🔍 ابحث بالعنوان أو المدينة..." oninput="loadReports()">
+<select id="filter-type" onchange="loadReports()">
+<option value="">كل الأنواع</option>
+<option value="الإسعاف">الإسعاف والحالات الطبية</option>
+<option value="الإجلاء">الإجلاء</option>
+<option value="الغذاء">الغذاء والمياه</option>
+<option value="المأوى">المأوى والإيواء</option>
+<option value="المفقودين">البحث عن المفقودين</option>
+<option value="أمني">الحالات الأمنية</option>
+<option value="ألغام">الأجسام الغريبة ومخلفات الحرب</option>
+<option value="الحريق">الحريق</option>
+<option value="غرق">غرق</option>
+<option value="انهيار">انهيار مبنى</option>
+<option value="غير محدد">غير محدد - يحتاج مراجعة</option>
+</select>
+<select id="filter-sev" onchange="loadReports()">
+<option value="">كل الخطورة</option>
+<option value="عاجلة">عاجلة</option>
+<option value="متوسطة">متوسطة</option>
+<option value="منخفضة">منخفضة</option>
+<option value="غير واضحة">غير واضحة</option>
+</select>
+<select id="filter-status" onchange="loadReports()">
+<option value="">كل الحالات</option>
+<option value="new">جديد</option>
+<option value="in_progress">قيد التقدم</option>
+<option value="responded">تمت الاستجابة</option>
+<option value="closed">مغلق</option>
+</select>
+</div>
+<div class="table-wrap">
+<table>
+<thead><tr><th>#</th><th>العنوان</th><th>النوع</th><th>الجهة المسؤولة</th><th>الخطورة</th><th>الأولوية</th><th>الموقع</th><th>الحالة</th></tr></thead>
+<tbody id="reports-table"><tr><td colspan="8">جاري التحميل...</td></tr></tbody>
+</table>
+</div>
+<p id="reports-count" style="color:#666;font-size:13px"></p>
+</div>
+</div>
+<div class="modal" id="modal">
+<div class="modal-content">
+<h3>إضافة مستخدم جديد</h3>
+<input id="name" placeholder="الاسم الكامل">
+<input id="email" placeholder="الإيميل">
+<input id="password" type="password" placeholder="كلمة السر">
+<input id="phone" placeholder="رقم التلفون">
+<label>الدور / الجهة</label>
+<select id="role">
+<option value="المنظمات الطبية">المنظمات الطبية</option>
+<option value="جهات مكافحة الألغام ومخلفات الحرب">جهات مكافحة الألغام ومخلفات الحرب</option>
+<option value="فرق الحماية المدنية والدفاع المدني">فرق الحماية المدنية والدفاع المدني</option>
+<option value="مدير النظام">مدير النظام</option>
+<option value="فرق البحث والإنقاذ">فرق البحث والإنقاذ</option>
+<option value="الشرطة">الشرطة</option>
+<option value="الجهات الحكومية وصناع القرار">الجهات الحكومية وصناع القرار</option>
+</select>
+<button class="btn" style="width:100%" onclick="addUser()">حفظ</button>
+<button onclick="closeModal()" style="width:100%;margin-top:8px;padding:10px;border:none;border-radius:8px;cursor:pointer">إلغاء</button>
+<p id="modalMsg"></p>
+</div>
+</div>
+<div class="modal" id="detailModal">
+<div class="modal-content">
+<h3 id="detail-title">تفاصيل البلاغ</h3>
+<div id="detail-body"></div>
+<div id="assign-section">
+<hr>
+<h4>🔀 توجيه البلاغ</h4>
+<select id="assign-org">
+<option value="2">المنظمات الطبية</option>
+<option value="3">الحماية المدنية والدفاع المدني</option>
+<option value="4">البحث والإنقاذ</option>
+<option value="5">الشرطة</option>
+<option value="6">جهات مكافحة الألغام</option>
+<option value="7">الجهات الحكومية</option>
+</select>
+<input id="assign-notes" placeholder="ملاحظات التوجيه (اختياري)">
+<button class="btn" style="width:100%" onclick="doAssign()">توجيه</button>
+</div>
+<h4 style="margin-top:15px">🔄 تغيير الحالة</h4>
+<select id="change-status">
+<option value="in_progress">قيد التقدم</option>
+<option value="responded">تمت الاستجابة</option>
+<option value="closed">مغلق</option>
+</select>
+<input id="status-notes" placeholder="ملاحظات">
+<button class="btn" style="width:100%" onclick="doChangeStatus()">تغيير الحالة</button>
+<h4 style="margin-top:15px">📋 سجل المتابعة</h4>
+<div id="followups-list">جاري التحميل...</div>
+<p id="action-msg" style="color:green;font-weight:bold"></p>
+<button onclick="closeDetail()" style="width:100%;margin-top:12px;padding:10px;border:none;border-radius:8px;cursor:pointer;background:#0f2a52;color:#fff">إغلاق</button>
+</div>
+</div>
+<div class="modal" id="notifModal">
+<div class="modal-content">
+<h3>🔔 التنبيهات</h3>
+<div id="notif-list">جاري التحميل...</div>
+<button onclick="closeNotifModal()" style="width:100%;margin-top:12px;padding:10px;border:none;border-radius:8px;cursor:pointer;background:#0f2a52;color:#fff">إغلاق</button>
+</div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+function escapeHtml(val){
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+function toggleSidebar(){ const sb = document.getElementById('sidebar'); if(sb) sb.classList.toggle('open'); }
+function closeSidebar(){ const sb = document.getElementById('sidebar'); if(sb) sb.classList.remove('open'); }
+function openModal(){ document.getElementById('modal').style.display='flex'; }
+function closeModal(){ document.getElementById('modal').style.display='none'; }
+function closeDetail(){ document.getElementById('detailModal').style.display='none'; }
+function openNotifModal(){ document.getElementById('notifModal').style.display='flex'; loadNotifications(); }
+function closeNotifModal(){ document.getElementById('notifModal').style.display='none'; }
+async function doLogout(){
+  await fetch('/logout', {method:'POST'});
+  window.location.href = '/login';
+}
+async function addUser(){
+    const payload = {
+      full_name: document.getElementById('name').value,
+      email: document.getElementById('email').value,
+      password: document.getElementById('password').value,
+      phone: document.getElementById('phone').value,
+      role_name: document.getElementById('role').value
+    };
+    const res = await fetch('/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const data = await res.json();
+    document.getElementById('modalMsg').innerText = data.message || JSON.stringify(data);
+    if(res.ok && data.success){
+      document.getElementById('msg').innerText = 'تمت الإضافة بنجاح ✅ - الدور: ' + payload.role_name;
+      setTimeout(closeModal,1000);
+    }
+}
+let CURRENT_ROLE = '';
+let CURRENT_USER = '';
+let CURRENT_REPORT_ID = null;
+function getRole(){ return CURRENT_ROLE; }
+async function loadOrganizations(){
+  try{
+    const res = await fetch('/api/organizations');
+    if(!res.ok) return;
+    const orgs = await res.json();
+    if(Array.isArray(orgs) && orgs.length){
+      const sel = document.getElementById('assign-org');
+      const filteredOrgs = orgs.filter(o => Number(o.organization_id) !== 1 && !(o.name || '').includes('غرف الطوارئ'));
+      const list = filteredOrgs.length ? filteredOrgs : orgs;
+      sel.innerHTML = list.map(o => '<option value="'+escapeHtml(o.organization_id)+'">'+escapeHtml(o.name)+'</option>').join('');
+    }
+  }catch(e){}
+}
+async function loadFacebookStatus(){
+  const alertEl = document.getElementById('fb-token-alert');
+  if(!alertEl) return;
+  const isAdmin = CURRENT_ROLE.includes('مدير') || CURRENT_ROLE.toLowerCase().includes('admin');
+  if(!isAdmin){ alertEl.style.display = 'none'; return; }
+  try{
+    const res = await fetch('/api/facebook-status');
+    if(!res.ok) return;
+    const d = await res.json();
+    if(!d.ok && d.error){
+      document.getElementById('fb-token-alert-msg').innerText = d.error + (d.checked_at ? ' (' + d.checked_at + ')' : '');
+      alertEl.style.display = 'flex';
+    } else {
+      alertEl.style.display = 'none';
+    }
+  }catch(e){}
+}
+async function loadMe(){
+  try{
+    const res = await fetch('/me');
+    const d = await res.json();
+    if(d.success && d.user){
+      CURRENT_ROLE = d.user.role_name || '';
+      CURRENT_USER = d.user.full_name || d.user.email || '';
+      document.getElementById('current-user-name').innerText = CURRENT_USER;
+      document.getElementById('current-user-role').innerText = CURRENT_ROLE;
+      const sb = document.getElementById('sidebar-user');
+      if(sb) sb.innerText = CURRENT_USER;
+      const sr = document.getElementById('sidebar-role');
+      if(sr) sr.innerText = CURRENT_ROLE;
+      const isAdmin = CURRENT_ROLE.includes('مدير') || CURRENT_ROLE.toLowerCase().includes('admin');
+      const canIntake = isAdmin;
+      const btnReport = document.getElementById('btn-new-report');
+      if(btnReport) btnReport.style.display = canIntake ? 'inline-block' : 'none';
+      const sideReport = document.getElementById('side-new-report');
+      if(sideReport) sideReport.style.display = canIntake ? 'block' : 'none';
+      const formAnalyze = document.getElementById('form-analyze');
+      if(formAnalyze) formAnalyze.style.display = canIntake ? 'inline-block' : 'none';
+      const btnAddUser = document.getElementById('btn-add-user');
+      if(btnAddUser) btnAddUser.style.display = isAdmin ? 'inline-block' : 'none';
+      const sideUsers = document.getElementById('side-users-link');
+      if(sideUsers) sideUsers.style.display = isAdmin ? 'block' : 'none';
+      const assignSec = document.getElementById('assign-section');
+      if(assignSec) assignSec.style.display = isAdmin ? 'block' : 'none';
+      const urlCat = new URLSearchParams(window.location.search).get('category');
+      if(urlCat){
+        const ftEl = document.getElementById('filter-type');
+        for(const opt of ftEl.options){
+          if(urlCat.includes(opt.value) && opt.value){ ftEl.value = opt.value; break; }
+        }
+      }
+      loadOrganizations(); loadStats(); loadReports(); loadMap(); loadNotifCount(); loadFacebookStatus();
+    } else {
+      window.location.href = '/login';
+    }
+  }catch(e){ console.log(e); }
+}
+async function doAssign(){
+  const org = document.getElementById('assign-org').value;
+  const notes = document.getElementById('assign-notes').value;
+  const res = await fetch('/api/reports/'+CURRENT_REPORT_ID+'/assign', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({organization_id: parseInt(org), notes: notes})});
+  const d = await res.json();
+  document.getElementById('action-msg').innerText = d.ok ? 'تم التوجيه ✅' : 'خطأ: ' + (d.error||JSON.stringify(d));
+  if(d.ok){
+    document.getElementById('assign-notes').value = '';
+    loadFollowups(); loadReports(); loadStats(); loadNotifCount();
+  }
+}
+async function doChangeStatus(){
+  const st = document.getElementById('change-status').value;
+  const notes = document.getElementById('status-notes').value;
+  const res = await fetch('/api/reports/'+CURRENT_REPORT_ID+'/status', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({status: st, notes: notes})});
+  const d = await res.json();
+  document.getElementById('action-msg').innerText = d.ok ? 'تم تغيير الحالة ✅' : 'خطأ: ' + (d.error||JSON.stringify(d));
+  if(d.ok){ loadFollowups(); loadReports(); loadNotifCount(); }
+}
+async function loadFollowups(){
+  const el = document.getElementById('followups-list');
+  try{
+    const res = await fetch('/api/reports/'+CURRENT_REPORT_ID+'/followups');
+    const d = await res.json();
+    const list = d.followups || d || [];
+    if(!list.length){ el.innerHTML = 'لا توجد متابعات بعد'; return; }
+    el.innerHTML = list.map(f => '<div class="detail-row"><span>'+escapeHtml(f.action_type||'')+' - '+escapeHtml(f.full_name||'')+'</span><b style="text-align:left">'+escapeHtml(f.description||'')+'</b></div>').join('');
+  }catch(e){ el.innerHTML = 'خطأ في تحميل المتابعة'; }
+}
+let LAST_UNREAD_COUNT = 0;
+async function loadNotifCount(){
+  try{
+    const res = await fetch('/api/notifications');
+    const d = await res.json();
+    const list = d.notifications || d || [];
+    const unread = list.filter(n => !n.read_at).length;
+    ['notif-count-top'].forEach(id => {
+      const el = document.getElementById(id);
+      if(el){ el.innerText = unread; el.style.display = unread ? 'inline' : 'none'; }
+    });
+    if(unread > LAST_UNREAD_COUNT && window.allReports){
+      loadReports(); loadStats(); loadMap();
+    }
+    LAST_UNREAD_COUNT = unread;
+  }catch(e){}
+}
+async function loadNotifications(){
+  const el = document.getElementById('notif-list');
+  try{
+    const res = await fetch('/api/notifications');
+    const d = await res.json();
+    const list = d.notifications || d || [];
+    if(!list.length){ el.innerHTML = 'لا توجد تنبيهات'; return; }
+    el.innerHTML = list.map(n => '<div class="notif-item '+(n.read_at?'':'unread')+'" onclick="markRead('+Number(n.notification_id)+', '+Number(n.report_id||0)+')"><b>'+escapeHtml(n.title||'')+'</b><br><small>'+escapeHtml(n.content||'')+'</small><br><small>'+escapeHtml(n.sent_at||'')+'</small></div>').join('');
+  }catch(e){ el.innerHTML = 'خطأ في تحميل التنبيهات'; }
+}
+async function markRead(id, reportId){
+  await fetch('/api/notifications/'+id+'/read', {method:'POST', headers:{'Content-Type':'application/json'}, body: '{}'});
+  loadNotifCount(); loadNotifications();
+  if(reportId){
+    closeNotifModal();
+    if(!(window.allReports||[]).some(x => x.report_id == reportId)){
+      await loadReports();
+      loadStats();
+    }
+    showDetails(reportId);
+  }
+}
+function normalizeType(t, type_id){
+  // I9 FIX: لو type_id فاضي أو العنوان غير محدد -> غير محدد مباشرة
+  if(type_id === null || type_id === undefined || type_id === '' || type_id === 0){
+    const raw = (t || '');
+    if(raw.includes('غير محدد')) return 'غير محدد';
+    // لو ما في نوع، نعتبره غير محدد حتى لو العنوان غامض
+    if(!raw || raw.trim() === '' || raw === 'غير محدد') return 'غير محدد';
+  }
+  if(type_id == 1) return 'الإسعاف';
+  if(type_id == 2) return 'الإجلاء';
+  if(type_id == 3) return 'الغذاء';
+  if(type_id == 4) return 'المأوى';
+  if(type_id == 5) return 'المفقودين';
+  if(type_id == 6) return 'أمني';
+  if(type_id == 7) return 'ألغام';
+  t = (t || '').toLowerCase();
+  if(t.includes('غير محدد')) return 'غير محدد';
+  if(t.includes('أجسام غريبة') || t.includes('مخلفات حرب') || t.includes('لغم') || t.includes('دانة') || t.includes('قذيفة') || t.includes('متفجر') || t.includes('ألغام')) return 'ألغام';
+  if(t.includes('إسعاف') || t.includes('طبي') || t.includes('مريض') || t.includes('مصاب') || t.includes('دواء') || t.includes('مستشفى')) return 'الإسعاف';
+  if(t.includes('إجلاء') || t.includes('إخلاء') || t.includes('محاصر') || t.includes('عالق') || t.includes('نزح')) return 'الإجلاء';
+  if(t.includes('غذاء') || t.includes('مياه') || t.includes('موية') || t.includes('جوع') || t.includes('عطش') || t.includes('خبز')) return 'الغذاء';
+  if(t.includes('مأوى') || t.includes('إيواء') || t.includes('سكن') || t.includes('خيمة') || t.includes('نازح')) return 'المأوى';
+  if(t.includes('مفقود') || t.includes('تائه') || t.includes('ضائع')) return 'المفقودين';
+  if(t.includes('أمني') || t.includes('هجوم') || t.includes('اشتباك') || t.includes('قصف') || t.includes('سرقة')) return 'أمني';
+  if(t.includes('حريق') || t.includes('fire')) return 'الحريق';
+  if(t.includes('غرق') || t.includes('فيضان') || t.includes('flood')) return 'غرق';
+  if(t.includes('انهيار') || t.includes('collapse')) return 'انهيار';
+  return t;
+}
+function filterByRole(rows){
+  const role = getRole();
+  rows.forEach(r => {
+    const hasType = !(r.type_id === null || r.type_id === undefined || r.type_id === '' || r.type_id === 0);
+    const typeText = (r.type_name || '').trim();
+    if(!hasType && (!typeText || typeText.includes('غير محدد'))){
+      r._norm = 'غير محدد';
+    } else {
+      r._norm = normalizeType(typeText || r.title || '', r.type_id);
+    }
+  });
+  let msg = '';
+  if(role.includes('مدير') || role.toLowerCase().includes('admin')){
+    msg = 'مدير النظام: جميع البلاغات العامة والموجّهة (' + rows.length + ')';
+  } else if(role){
+    msg = role + ': البلاغات الخاصة بجهتكم فقط (' + rows.length + ')';
+  }
+  const el = document.getElementById('role-msg');
+  if(el) el.innerText = msg;
+  return rows;
+}
+function getResponsible(type, type_id, assignedNames){
+  if(Array.isArray(assignedNames) && assignedNames.length){
+    return assignedNames.join(' + ');
+  }
+  let n = normalizeType(type, type_id);
+  if(n === 'غير محدد') return 'بانتظار توجيه مدير النظام';
+  if(n === 'ألغام') return 'جهة الألغام';
+  if(n === 'الإسعاف') return 'المنظمات الطبية';
+  if(n === 'الإجلاء') return 'البحث والإنقاذ';
+  if(n === 'الغذاء') return 'الجهات الحكومية';
+  if(n === 'المأوى') return 'الجهات الحكومية';
+  if(n === 'المفقودين') return 'البحث والإنقاذ';
+  if(n === 'أمني') return 'الشرطة';
+  if(n === 'الحريق') return 'الحماية المدنية والدفاع المدني';
+  if(n === 'غرق') return 'البحث والإنقاذ';
+  if(n === 'انهيار') return 'البحث والإنقاذ';
+  return 'بانتظار توجيه مدير النظام';
+}
+let typeChart=null, sevChart=null;
+async function loadStats(){
+  try{
+    const res = await fetch('/api/reports');
+    const d = await res.json();
+    if(!d.success) return;
+    let rows = filterByRole(d.reports);
+    let total = rows.length;
+    let urgent = 0, medium = 0, low = 0, unclear = 0;
+    let byType = {};
+    rows.forEach(r => {
+      let sev = r.severity_level || '';
+      if(sev.includes('عاجلة')) urgent++;
+      else if(sev.includes('متوسطة')) medium++;
+      else if(sev.includes('غير واضحة')) unclear++;
+      else low++;
+      let t = r.type_name || 'غير محدد';
+      byType[t] = (byType[t] || 0) + 1;
+    });
+    document.getElementById('stat-total').textContent = total;
+    document.getElementById('stat-urgent').textContent = urgent;
+    document.getElementById('stat-medium').textContent = medium;
+    document.getElementById('stat-low').textContent = low;
+    const box = document.getElementById('by-type');
+    const entries = Object.entries(byType);
+    if(entries.length === 0){
+      box.innerHTML = '<p>لا توجد بلاغات لهذه الجهة</p>';
+      if(typeChart){ typeChart.destroy(); typeChart = null; }
+    } else {
+      box.innerHTML = entries.map(function(e){ return '<div class="row"><span>'+e[0]+'</span><b>'+e[1]+'</b></div>'; }).join('');
+      if(typeChart) typeChart.destroy();
+      typeChart = new Chart(document.getElementById('typeChart'),{
+        type:'doughnut',
+        data:{ labels: entries.map(function(e){ return e[0]; }), datasets:[{ data: entries.map(function(e){ return e[1]; }), backgroundColor:['#0f2a52','#e63946','#f4a261','#2a9d5c','#167a50','#8884d8','#ff7300','#00c49f','#888'] }] },
+        options:{ responsive:true, plugins:{ legend:{ position:'bottom' } } }
+      });
+    }
+    const sevBox = document.getElementById('by-sev');
+    sevBox.innerHTML = '<div class="row"><span>🔴 عاجلة</span><b>'+urgent+'</b></div><div class="row"><span>🟠 متوسطة</span><b>'+medium+'</b></div><div class="row"><span>🟢 منخفضة</span><b>'+low+'</b></div><div class="row"><span>⚪ غير واضحة</span><b>'+unclear+'</b></div>';
+    if(sevChart) sevChart.destroy();
+    sevChart = new Chart(document.getElementById('sevChart'),{
+      type:'doughnut',
+      data:{ labels:['عاجلة','متوسطة','منخفضة','غير واضحة'], datasets:[{ data:[urgent, medium, low, unclear], backgroundColor:['#e63946','#f4a261','#2a9d5c','#888'] }] },
+      options:{ responsive:true, plugins:{ legend:{ position:'bottom' } } }
+    });
+  }catch(e){ console.log(e); }
+}
+async function loadReports(){
+  const q = (document.getElementById('search')?.value || '').toLowerCase();
+  const ft = document.getElementById('filter-type')?.value || '';
+  const fs = document.getElementById('filter-sev')?.value || '';
+  const fst = document.getElementById('filter-status')?.value || '';
+  try{
+    const res = await fetch('/api/reports');
+    const d = await res.json();
+    if(d.success){
+      window.allReports = d.reports;
+      let rows = d.reports.filter(r=>{
+        const title = (r.title||'').toLowerCase();
+        const city = (r.city||'').toLowerCase();
+        const type = r.type_name||'';
+        const sev = r.severity_level||'';
+        if(q && !title.includes(q) && !city.includes(q)) return false;
+        if(ft && !normalizeType(type, r.type_id).includes(ft) && !type.includes(ft)) return false;
+        if(fs && sev !== fs) return false;
+        if(fst && r.status !== fst) return false;
+        return true;
+      });
+      rows = filterByRole(rows);
+      const tbody = document.getElementById('reports-table');
+      document.getElementById('reports-count').innerText = 'عرض ' + rows.length + ' من ' + d.reports.length + ' بلاغ';
+      if(!rows.length){ tbody.innerHTML = '<tr><td colspan="8">لا توجد نتائج مطابقة</td></tr>'; return; }
+      tbody.innerHTML = rows.slice(0,20).map(r=>{
+        const sev = r.severity_level || '-';
+        const cls = sev.includes('عاجلة') ? 'badge-urgent' : (sev.includes('متوسطة') ? 'badge-medium' : (sev.includes('غير واضحة') ? 'badge-unclear' : 'badge-low'));
+        const statusMap = {'new':'جديد','in_progress':'قيد التقدم','responded':'تمت الاستجابة','closed':'مغلق'};
+        const status = statusMap[r.status] || r.status || '-';
+        const date = r.created_at ? new Date(r.created_at).toLocaleDateString('ar-SD') : '-';
+        return '<tr class="clickable" onclick="showDetails('+Number(r.report_id)+')"><td>'+escapeHtml(r.report_id)+'</td><td>'+escapeHtml(r.title || 'بدون عنوان')+'</td><td>'+escapeHtml(r.type_name || '-')+'</td><td>'+escapeHtml(getResponsible(r.type_name, r.type_id, r.assigned_org_names))+'</td><td><span class="badge '+cls+'">'+escapeHtml(sev)+'</span></td><td>'+escapeHtml(r.priority || '-')+'</td><td>'+escapeHtml(r.city || '-')+'</td><td>'+escapeHtml(status)+' - '+escapeHtml(date)+'</td></tr>';
+      }).join('');
+    }
+  }catch(e){ console.log(e); }
+}
+function suggestOrgId(r){
+  const text = ((r.title||'') + ' ' + (r.type_name||'')).toLowerCase();
+  const n = normalizeType(r.type_name, r.type_id);
+  if(text.includes('حريق') || text.includes('نار') || text.includes('دخان') || text.includes('انفجار') || n === 'الحريق') return '3';
+  if(text.includes('جريح') || text.includes('جرحى') || text.includes('مصاب') || text.includes('اسعاف') || text.includes('إسعاف') || n === 'الإسعاف') return '2';
+  if(text.includes('عالق') || text.includes('انقاض') || text.includes('أنقاض') || text.includes('انهيار') || n === 'الإجلاء' || n === 'المفقودين' || n === 'انهيار' || n === 'غرق') return '4';
+  if(n === 'ألغام') return '6';
+  if(n === 'أمني') return '5';
+  if(n === 'الغذاء' || n === 'المأوى') return '7';
+  return '1';
+}
+function showDetails(id){
+  const r = (window.allReports||[]).find(x=>x.report_id==id);
+  if(!r) return;
+  CURRENT_REPORT_ID = id;
+  const assignSel = document.getElementById('assign-org');
+  if(assignSel){
+    const suggested = suggestOrgId(r);
+    if(Array.from(assignSel.options).some(o => o.value == suggested)){
+      assignSel.value = suggested;
+    }
+  }
+  const statusMap = {'new':'جديد','in_progress':'قيد التقدم','responded':'تمت الاستجابة','closed':'مغلق'};
+  document.getElementById('detail-title').innerText = 'بلاغ #' + r.report_id + ' - ' + (r.type_name||'');
+  document.getElementById('detail-body').innerHTML =
+    '<div class="detail-row"><span>العنوان / النص الأصلي:</span><b style="text-align:left">'+escapeHtml(r.title||'-')+'</b></div>' +
+    '<div class="detail-row"><span>النوع:</span><b>'+escapeHtml(r.type_name||'-')+'</b></div>' +
+    '<div class="detail-row"><span>الجهة المسؤولة:</span><b>'+escapeHtml(getResponsible(r.type_name, r.type_id, r.assigned_org_names))+'</b></div>' +
+    '<div class="detail-row"><span>الخطورة:</span><b>'+escapeHtml(r.severity_level||'-')+'</b></div>' +
+    '<div class="detail-row"><span>الأولوية:</span><b>'+escapeHtml(r.priority||'-')+'</b></div>' +
+    '<div class="detail-row"><span>الموقع:</span><b>'+escapeHtml(r.city||'-')+' ('+escapeHtml(r.latitude??'-')+', '+escapeHtml(r.longitude??'-')+')</b></div>' +
+    '<div class="detail-row"><span>الحالة:</span><b>'+escapeHtml(statusMap[r.status]||r.status||'-')+'</b></div>' +
+    '<div class="detail-row"><span>نسبة الثقة:</span><b>'+escapeHtml(r.confidence_score??'-')+'</b></div>' +
+    '<div class="detail-row"><span>التاريخ:</span><b>'+escapeHtml(r.created_at ? new Date(r.created_at).toLocaleString('ar-SD') : '-')+'</b></div>' +
+    '<div class="detail-row"><span>ملاحظات:</span><b>'+escapeHtml(r.notes||'-')+'</b></div>';
+  document.getElementById('action-msg').innerText = '';
+  document.getElementById('detailModal').style.display='flex';
+  loadFollowups();
+}
+let leafletMap = null;
+let mapMarkersLayer = null;
+async function loadMap(){
+  if(!leafletMap){
+    leafletMap = L.map('map').setView([15.5, 32.5], 6);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(leafletMap);
+    mapMarkersLayer = L.layerGroup().addTo(leafletMap);
+  } else {
+    mapMarkersLayer.clearLayers();
+  }
+  try{
+    const res = await fetch('/api/reports');
+    const d = await res.json();
+    let count=0;
+    if(d.success){
+      let reports = filterByRole(d.reports);
+      reports.forEach(r => {
+        const lat = r.latitude, lng = r.longitude;
+        if(lat && lng){
+          count++;
+          const sev = r.severity_level || '';
+          let color = sev.includes('عاجلة') ? 'red' : (sev.includes('متوسطة') ? 'orange' : 'green');
+          L.circleMarker([lat, lng], {color: color, radius: 9, fillOpacity: 0.9}).addTo(mapMarkersLayer).bindPopup('<b>'+escapeHtml(r.title || '')+'</b><br>'+escapeHtml(r.type_name || '')+' - '+escapeHtml(sev)+'<br>الجهة: '+escapeHtml(getResponsible(r.type_name, r.type_id, r.assigned_org_names))+'<br>'+escapeHtml(r.city || '')+'<br>الحالة: '+escapeHtml(r.status || ''));
+        }
+      });
+    }
+    if(count===0) document.getElementById('map-msg').innerText = 'لسه ما في إحداثيات في البلاغات.';
+    else document.getElementById('map-msg').innerText = 'تم عرض ' + count + ' بلاغ على الخريطة';
+  }catch(e){ console.log(e); }
+}
+loadMe();
+setInterval(() => { loadNotifCount(); loadFacebookStatus(); }, 20000);
+</script>
+</body>
+</html>

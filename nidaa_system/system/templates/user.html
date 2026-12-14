@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>إدارة المستخدمين</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial;background:#f1f5f9;padding:20px;margin:0}
+h1{text-align:center}
+.top{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;max-width:900px;margin:auto}
+button{padding:8px 16px;border:0;border-radius:8px;cursor:pointer;background:#2563eb;color:#fff}
+button.del{background:#dc2626}
+button.edit{background:#f59e0b}
+.table-wrap{max-width:900px;margin:15px auto;overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:10px}
+table{width:100%;min-width:560px;background:#fff;border-collapse:collapse;border-radius:10px;overflow:hidden}
+th,td{padding:12px;border-bottom:1px solid #eee;text-align:center}
+th{background:#0f172a;color:#fff;white-space:nowrap}
+#formBox{display:none;max-width:900px;margin:15px auto 0;background:#fff;padding:15px;border-radius:10px}
+input,select{width:100%;padding:10px;margin:5px 0;border:1px solid #ddd;border-radius:8px}
+@media(max-width:600px){
+body{padding:12px}
+.top{justify-content:center}
+}
+</style>
+</head>
+<body>
+
+<h1>إدارة المستخدمين</h1>
+
+<div class="top">
+<button onclick="showForm()">+ إضافة مستخدم</button>
+<a href="/dashboard" style="padding:8px 16px;border-radius:8px;background:#0f172a;color:#fff;text-decoration:none">العودة للوحة</a>
+<button onclick="loadUsers()" style="background:#16a34a">تحديث</button>
+</div>
+
+<div id="formBox">
+<h3 id="formTitle">مستخدم جديد</h3>
+<input id="full_name" placeholder="الاسم الكامل">
+<input id="email" placeholder="البريد الإلكتروني">
+<input id="password" type="password" placeholder="كلمة المرور - خليها فاضية لو تعديل">
+<select id="role_name">
+<option value="المنظمات الطبية">المنظمات الطبية</option>
+<option value="جهات مكافحة الألغام ومخلفات الحرب">جهات مكافحة الألغام ومخلفات الحرب</option>
+<option value="فرق الحماية المدنية والدفاع المدني">فرق الحماية المدنية والدفاع المدني</option>
+<option value="فرق البحث والإنقاذ">فرق البحث والإنقاذ</option>
+<option value="الشرطة">الشرطة</option>
+<option value="الجهات الحكومية وصناع القرار">الجهات الحكومية وصناع القرار</option>
+<option value="مدير النظام">مدير النظام</option>
+</select>
+<input type="hidden" id="edit_id">
+<button onclick="saveUser()">حفظ</button>
+<button onclick="hideForm()" style="background:#64748b">إلغاء</button>
+</div>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>#</th><th>الاسم</th><th>البريد</th><th>الدور</th><th>تحكم</th></tr></thead>
+<tbody id="tbody"></tbody>
+</table>
+</div>
+
+<script>
+let users = [];
+
+function escapeHtml(val){
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+async function loadUsers(){
+  let res = await fetch('/users');
+  if(res.status === 401){
+    window.location.href = '/login';
+    return;
+  }
+  let data = await res.json();
+  if(!res.ok){
+    document.getElementById('tbody').innerHTML = `<tr><td colspan="5">${escapeHtml(data.message || 'غير مصرح')}</td></tr>`;
+    return;
+  }
+  users = data.users || [];
+  let html = '';
+  users.forEach((u,i)=>{
+    let id = Number(u.user_id || u.id);
+    html += `<tr>
+      <td>${i+1}</td>
+      <td>${escapeHtml(u.full_name||'')}</td>
+      <td>${escapeHtml(u.email||'')}</td>
+      <td>${escapeHtml(u.role_name||'')}</td>
+      <td>
+        <button class="edit" onclick="editUser(${id})">تعديل</button>
+        <button class="del" onclick="deleteUser(${id})">حذف</button>
+      </td>
+    </tr>`;
+  });
+  document.getElementById('tbody').innerHTML = html;
+}
+
+function showForm(){
+  document.getElementById('formBox').style.display='block';
+  document.getElementById('formTitle').innerText='مستخدم جديد';
+  document.getElementById('edit_id').value='';
+  document.getElementById('full_name').value='';
+  document.getElementById('email').value='';
+  document.getElementById('password').value='';
+}
+function hideForm(){ document.getElementById('formBox').style.display='none'; }
+
+function editUser(id){
+  let u = users.find(x => (x.user_id||x.id)==id);
+  if(!u) return;
+  showForm();
+  document.getElementById('formTitle').innerText='تعديل مستخدم';
+  document.getElementById('edit_id').value=id;
+  document.getElementById('full_name').value=u.full_name||'';
+  document.getElementById('email').value=u.email||'';
+  document.getElementById('role_name').value=u.role_name||'';
+}
+
+async function saveUser(){
+  let id = document.getElementById('edit_id').value;
+  let body = {
+    full_name: document.getElementById('full_name').value,
+    email: document.getElementById('email').value,
+    role_name: document.getElementById('role_name').value,
+    password: document.getElementById('password').value
+  };
+  let url = id ? `/users/${id}` : '/users';
+  let method = id ? 'PUT' : 'POST';
+  if(!id && !body.password){ alert('كلمة المرور مطلوبة'); return; }
+  if(id && !body.password){ delete body.password; }
+
+  let res = await fetch(url,{method:method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  let data = await res.json();
+  alert(data.message);
+  if(data.success){ hideForm(); loadUsers(); }
+}
+
+async function deleteUser(id){
+  if(!confirm('متأكد داير تحذف المستخدم ده؟')) return;
+  let res = await fetch(`/users/${id}`,{method:'DELETE'});
+  let data = await res.json();
+  alert(data.message);
+  if(data.success) loadUsers();
+}
+
+loadUsers();
+</script>
+</body>
+</html>

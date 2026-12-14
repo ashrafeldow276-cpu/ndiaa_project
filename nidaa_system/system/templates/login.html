@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>نداء - تسجيل الدخول</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; font-family:'Segoe UI', Tahoma, sans-serif; }
+body {
+  min-height:100vh;
+  background: linear-gradient(rgba(0,0,0,0.25), rgba(0,0,0,0.45)),
+  url('/static/login-bg.jpg') center/cover;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+}
+.logo { text-align:center; color:white; margin-bottom:20px; }
+.logo h1 { font-size:48px; font-weight:900; }
+.logo h1 span { color:#e74c3c; }
+.card { background:white; width:380px; max-width:92vw; padding:28px; border-radius:12px; }
+.card h2 { text-align:center; margin-bottom:20px; }
+label { display:block; margin:12px 0 6px; font-weight:600; font-size:14px; }
+input { width:100%; padding:12px; border:1px solid #ddd; border-radius:8px; font-size:15px; direction:ltr; text-align:left; }
+.btn { width:100%; margin-top:22px; padding:13px; border:none; border-radius:8px; background:#1a6ed8; color:white; font-size:17px; font-weight:700; cursor:pointer; }
+.btn:disabled { background:#95a5a6; cursor:not-allowed; }
+#msg { margin-top:12px; text-align:center; color:#c0392b; min-height:20px; }
+#role-badge { display:none; margin-top:10px; text-align:center; background:#eaf2ff; color:#1a6ed8; padding:8px; border-radius:8px; font-weight:700; font-size:14px; }
+.footer { margin-top:22px; color:white; font-size:14px; }
+</style>
+</head>
+<body>
+
+<div class="logo">
+  <div style="font-size:55px">📡</div>
+  <h1>نِداء <span>((•))</span></h1>
+  <p>نظام الاستجابة للطوارئ في الخرطوم</p>
+</div>
+<div class="card">
+  <h2>تسجيل الدخول</h2>
+  <label>البريد الإلكتروني</label>
+  <input id="email" type="email" placeholder="example@nidaa.com" onkeydown="if(event.key==='Enter') doLogin()">
+  <label>كلمة المرور</label>
+  <input id="password" type="password" placeholder="••••••" onkeydown="if(event.key==='Enter') doLogin()">
+  <button class="btn" id="loginBtn" onclick="doLogin()">دخول</button>
+  <div id="role-badge"></div>
+  <div id="msg"></div>
+</div>
+
+<p class="footer">معاً .. نحو استجابة أسرع لطلبات الاستغاثة الطارئة</p>
+
+<script>
+// I7 - توجيه حسب الدور بعد الدخول
+function getHomeByRole(role) {
+  const r = (role || "").toLowerCase();
+  if (r.includes("admin") || r.includes("مدير")) return "/dashboard";
+  return "/reports";
+}
+
+function roleLabel(role) {
+  const map = {
+    "admin": "مدير النظام",
+    "emergency": "غرفة الطوارئ",
+    "medical": "المنظمات الطبية",
+    "mine": "مكافحة الألغام",
+    "civil": "الدفاع المدني",
+    "rescue": "البحث والإنقاذ",
+    "police": "الشرطة",
+    "government": "الجهات الحكومية"
+  };
+  return map[(role || "").toLowerCase()] || role || "مستخدم";
+}
+
+async function doLogin(){
+  const email = document.getElementById('email').value.trim();
+  const password = document.getElementById('password').value;
+  const msg = document.getElementById('msg');
+  const badge = document.getElementById('role-badge');
+  const btn = document.getElementById('loginBtn');
+  if (!email || !password) {
+    msg.textContent = 'أدخل البريد وكلمة المرور.';
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = 'جاري تسجيل الدخول...';
+  msg.style.color = '#c0392b';
+  msg.textContent = 'جاري تسجيل الدخول...';
+  badge.style.display = 'none';
+  try{
+    const res = await fetch('/login', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({email, password})
+    });
+    const data = await res.json();
+    if(data.success){
+      const role = data.user.role_name || data.user.role || data.user.user_role || "";
+      const name = data.user.full_name || data.user.name || "";
+      msg.style.color = 'green';
+      msg.textContent = 'تم تسجيل الدخول بنجاح، أهلاً ' + name;
+      badge.style.display = 'block';
+      badge.textContent = 'دورك: ' + roleLabel(role);
+      setTimeout(() => {
+        window.location.href = getHomeByRole(role);
+      }, 800);
+    } else {
+      msg.textContent = data.message || 'البريد أو كلمة المرور غير صحيحة.';
+      btn.disabled = false;
+      btn.textContent = 'دخول';
+    }
+  }catch(e){
+    msg.textContent = 'السيرفر ما شغال';
+    btn.disabled = false;
+    btn.textContent = 'دخول';
+  }
+}
+</script>
+</body>
+</html>
