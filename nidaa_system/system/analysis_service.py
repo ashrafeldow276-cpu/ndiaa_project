@@ -144,8 +144,10 @@ def get_or_create_location_id(cursor, location_text):
         if not cols or "location_id" not in cols:
             return None
         text_cols = [c for c in cols if c.lower() not in ["location_id", "latitude", "longitude", "lat", "lng", "latutide", "long"]]
-        cursor.execute("SELECT * FROM Location LIMIT 100")
+        cursor.execute("SELECT * FROM Location WHERE latitude IS NULL ORDER BY location_id LIMIT 1000")
         rows = cursor.fetchall()
+        # المواقع المحددة يدوياً على الخريطة (لها إحداثيات) خاصة ببلاغها، لا نعيد استخدامها
+        rows = [row for row in rows if row.get("latitude") is None]
         for row in rows:
             for c in text_cols:
                 val = row.get(c)
@@ -224,8 +226,16 @@ def process_post(post_id, conn=None, cursor=None):
             """, (post_id, type_id, title, description, result["review_status"], is_distress))
             case_id = cursor.lastrowid
 
-        cursor.execute("SELECT assessment_id FROM SeverityAssessment WHERE case_id = %s", (case_id,))
+        cursor.execute("""
+            SELECT sa.assessment_id, sa.location_id, l.latitude AS pinned_lat
+            FROM SeverityAssessment sa
+            LEFT JOIN Location l ON l.location_id = sa.location_id
+            WHERE sa.case_id = %s
+        """, (case_id,))
         sev_existing = cursor.fetchone()
+        # لو الموقع محدد مسبقاً على الخريطة (بإحداثيات) نحافظ عليه عند إعادة التحليل
+        if sev_existing and sev_existing.get("pinned_lat") is not None:
+            location_id = sev_existing["location_id"]
         reason = prepare_value(result["evidence"])
         if sev_existing:
             cursor.execute("""
@@ -322,4 +332,4 @@ def analyze_saved_posts(limit=20):
             conn.close()
 
 if __name__ == "__main__":
-    analyze_saved_posts()
+    analyze_saved_posts()

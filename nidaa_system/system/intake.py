@@ -13,6 +13,7 @@ from auth import login_required
 from facebook_api import fetch_facebook_posts, get_facebook_config, FacebookAuthError
 from arabic_processor import normalize_text, safe_log
 from analysis_service import process_post
+from location_service import parse_coords, set_case_location
 
 intake_bp = Blueprint("intake", __name__)
 
@@ -279,7 +280,7 @@ def _run_auto_analysis(post_id, content):
     except Exception as e:
         _safe_log(f"auto_analysis_error post_id={post_id}: {type(e).__name__}", content)
 
-def save_post(content, post_url=None, published_at=None, method="manual"):
+def save_post(content, post_url=None, published_at=None, method="manual", coords=None):
     content = (content or "").strip()
     post_url = (post_url or "").strip() or None
     if not published_at:
@@ -332,6 +333,9 @@ def save_post(content, post_url=None, published_at=None, method="manual"):
 
         _run_auto_analysis(post_id, content)
 
+        if coords:
+            _apply_map_location(post_id, coords)
+
         return True, "تم استقبال المنشور وحفظه وتحليله وإرسال تنبيه لمدير النظام للتوجيه."
     except Exception:
         connection.rollback()
@@ -339,6 +343,29 @@ def save_post(content, post_url=None, published_at=None, method="manual"):
     finally:
         cursor.close()
         connection.close()
+
+def _apply_map_location(post_id, coords):
+    """يربط الموقع المحدد على الخريطة (في نموذج الاستقبال) بالحالة الناتجة عن التحليل."""
+    conn = None
+    cur = None
+    try:
+        conn = get_connection()
+        cur = conn.cursor(dictionary=True)
+        cur.execute("SELECT case_id FROM EmergencyCase WHERE post_id = %s", (post_id,))
+        row = cur.fetchone()
+        if not row:
+            return
+        set_case_location(cur, row["case_id"], coords[0], coords[1])
+        conn.commit()
+    except Exception as e:
+        if conn:
+            conn.rollback()
+        _safe_log(f"map_location_error post_id={post_id}: {type(e).__name__}")
+    finally:
+        if cur:
+            cur.close()
+        if conn:
+            conn.close()
 
 @intake_bp.route("/intake", methods=["GET", "POST"])
 @login_required
@@ -358,7 +385,8 @@ def manual_intake():
                 flash("تاريخ النشر غير صحيح.", "danger")
                 return redirect(url_for("intake.manual_intake"))
         try:
-            success, message = save_post(content, post_url, published_at, "manual")
+            coords = parse_coords(request.form.get("latitude"), request.form.get("longitude"))
+            success, message = save_post(content, post_url, published_at, "manual", coords=coords)
             flash(message, "success" if success else "warning")
         except Exception as error:
             _safe_log(f"manual_intake_error: {type(error).__name__}", content)

@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>نظام نداء - واجهة العرض</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+<style>
+:root{
+  --navy:#0f2a52; --navy2:#1d4e9e; --bg:#eef3fa; --card:#fff; --ink:#1b2a3d; --muted:#6b7a8c;
+  --urgent:#e63946; --medium:#f4a261; --low:#2a9d5c; --unknown:#7a7a7a;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:"Segoe UI",Tahoma,"Noto Naskh Arabic",Arial,sans-serif}
+body{display:grid;grid-template-rows:auto auto 1fr auto;height:100vh;overflow:hidden}
+
+header{background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:space-between;padding:12px 22px;gap:16px}
+.brand{display:flex;align-items:center;gap:14px}
+.logo{width:46px;height:46px;border-radius:12px;background:var(--urgent);display:grid;place-items:center;font-size:24px;font-weight:900}
+.brand h1{margin:0;font-size:24px}
+.brand p{margin:2px 0 0;font-size:13px;opacity:.8}
+.head-tools{display:flex;align-items:center;gap:12px;font-size:14px}
+.live{display:flex;align-items:center;gap:7px;background:rgba(255,255,255,.1);padding:6px 12px;border-radius:20px}
+.live i{width:9px;height:9px;border-radius:50%;background:#3ddc84;box-shadow:0 0 0 0 rgba(61,220,132,.7);animation:live 1.6s infinite}
+@keyframes live{70%{box-shadow:0 0 0 9px rgba(61,220,132,0)}100%{box-shadow:0 0 0 0 rgba(61,220,132,0)}}
+.hbtn{background:var(--navy2);color:#fff;border:none;border-radius:8px;padding:8px 14px;cursor:pointer;font-size:14px;text-decoration:none;font-family:inherit}
+.hbtn:hover{filter:brightness(1.15)}
+#clock{font-variant-numeric:tabular-nums;min-width:70px;text-align:center}
+
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;padding:14px 22px 0}
+.kpi{background:var(--card);border-radius:14px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;border-inline-start:6px solid var(--navy);box-shadow:0 1px 3px rgba(15,42,82,.08)}
+.kpi span{font-size:14px;color:var(--muted)}
+.kpi b{font-size:34px;line-height:1}
+.kpi.urgent{border-color:var(--urgent)} .kpi.urgent b{color:var(--urgent)}
+.kpi.medium{border-color:var(--medium)} .kpi.medium b{color:#c9731f}
+.kpi.low{border-color:var(--low)} .kpi.low b{color:var(--low)}
+.kpi.done{border-color:var(--navy2)} .kpi.done b{color:var(--navy2)}
+
+main{display:grid;grid-template-columns:1fr 380px;gap:14px;padding:14px 22px;min-height:0}
+.panel{background:var(--card);border-radius:14px;box-shadow:0 1px 3px rgba(15,42,82,.08);min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.panel h2{margin:0;font-size:16px;padding:12px 16px;border-bottom:1px solid #e8edf3;display:flex;justify-content:space-between;align-items:center}
+.panel h2 small{font-weight:normal;color:var(--muted);font-size:13px}
+#map{flex:1;min-height:0}
+.legend{display:flex;gap:14px;font-size:13px;color:var(--muted);font-weight:normal}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-inline-end:4px;vertical-align:-1px}
+
+#feed{flex:1;overflow-y:auto;padding:8px}
+.item{border:1px solid #e8edf3;border-inline-start:5px solid var(--unknown);border-radius:10px;padding:10px 12px;margin-bottom:8px;cursor:pointer;transition:background .15s}
+.item:hover{background:#f4f8fd}
+.item.urgent{border-inline-start-color:var(--urgent)} .item.medium{border-inline-start-color:var(--medium)} .item.low{border-inline-start-color:var(--low)}
+.item .t{font-weight:bold;font-size:14px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.item .m{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;font-size:12px;color:var(--muted)}
+.tag{background:#eef3fa;border-radius:6px;padding:2px 7px}
+.tag.sev{color:#fff}
+.item.new{animation:flash 2.5s ease-out}
+@keyframes flash{0%{background:#fff3c4}100%{background:#fff}}
+.empty{color:var(--muted);text-align:center;padding:30px 10px}
+
+footer{display:grid;grid-template-columns:1fr auto;gap:14px;align-items:center;padding:0 22px 12px}
+.types{background:var(--card);border-radius:14px;padding:10px 16px;display:flex;gap:18px;align-items:center;overflow:hidden;box-shadow:0 1px 3px rgba(15,42,82,.08)}
+.types b{white-space:nowrap;font-size:14px}
+.bars{display:flex;gap:16px;flex:1;overflow:hidden}
+.bar{flex:1;min-width:90px}
+.bar .l{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);gap:6px}
+.bar .l span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .track{height:8px;background:#eef3fa;border-radius:6px;margin-top:4px;overflow:hidden}
+.bar .fill{height:100%;background:var(--navy2);border-radius:6px;transition:width .6s}
+.updated{font-size:12px;color:var(--muted);white-space:nowrap}
+
+@media (max-width:1100px){
+  body{height:auto;overflow:auto;display:block}
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  main{grid-template-columns:1fr}
+  #map{height:420px;flex:none}
+  #feed{max-height:420px}
+  footer{grid-template-columns:1fr;margin-top:6px}
+  .bars{flex-wrap:wrap}
+  .head-tools .hide-sm{display:none}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="logo">!</div>
+    <div>
+      <h1>نظام نداء</h1>
+      <p>رصد وتحليل منشورات الاستغاثة وتحديد مواقعها على الخريطة</p>
+    </div>
+  </div>
+  <div class="head-tools">
+    <span class="live"><i></i> مباشر</span>
+    <span id="clock" class="hide-sm"></span>
+    <button class="hbtn" onclick="toggleFull()">⛶ ملء الشاشة</button>
+    <a class="hbtn" href="/dashboard">لوحة المتابعة</a>
+  </div>
+</header>
+
+<section class="kpis">
+  <div class="kpi"><span>إجمالي البلاغات</span><b id="k-total">–</b></div>
+  <div class="kpi urgent"><span>عاجلة</span><b id="k-urgent">–</b></div>
+  <div class="kpi medium"><span>متوسطة</span><b id="k-medium">–</b></div>
+  <div class="kpi low"><span>منخفضة</span><b id="k-low">–</b></div>
+  <div class="kpi done"><span>تمت الاستجابة / مغلقة</span><b id="k-done">–</b></div>
+</section>
+
+<main>
+  <div class="panel">
+    <h2>
+      <span>🗺️ خريطة مواقع الاستغاثة — السودان</span>
+      <span class="legend">
+        <span><i class="dot" style="background:var(--urgent)"></i>عاجلة</span>
+        <span><i class="dot" style="background:var(--medium)"></i>متوسطة</span>
+        <span><i class="dot" style="background:var(--low)"></i>منخفضة</span>
+      </span>
+    </h2>
+    <div id="map"></div>
+  </div>
+  <div class="panel">
+    <h2><span>🔔 آخر البلاغات</span><small id="feed-count"></small></h2>
+    <div id="feed"><div class="empty">جاري التحميل...</div></div>
+  </div>
+</main>
+
+<footer>
+  <div class="types">
+    <b>حسب نوع الحالة:</b>
+    <div class="bars" id="bars"></div>
+  </div>
+  <span class="updated" id="updated"></span>
+</footer>
+
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<script src="{{ url_for('static', filename='js/nidaa_map.js') }}"></script>
+<script>
+function esc(v){return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+const STATUS = {'new':'جديد','in_progress':'قيد التقدم','responded':'تمت الاستجابة','closed':'مغلق'};
+const SEV_ORDER = {urgent:0, medium:1, low:2, unknown:3};
+
+const map = NidaaMap.create('map', {zoom: 5.5});
+const layer = L.layerGroup().addTo(map);
+let markers = {};
+let seenIds = null;
+let firstFit = true;
+
+function sevOf(r){ return r.severity_level || r.priority || ''; }
+
+async function refresh(){
+  let d;
+  try{
+    const res = await fetch('/api/reports', {cache:'no-store'});
+    if(res.status === 401 || res.redirected){ location.href = '/login'; return; }
+    d = await res.json();
+  }catch(e){
+    document.getElementById('updated').innerText = '⚠️ تعذر الاتصال بالخادم';
+    return;
+  }
+  if(!d.success) return;
+  const rows = d.reports || [];
+
+  // الإحصائيات
+  let c = {urgent:0, medium:0, low:0, unknown:0}, done = 0, types = {};
+  rows.forEach(r => {
+    c[NidaaMap.severityKey(sevOf(r))]++;
+    if(r.status === 'responded' || r.status === 'closed') done++;
+    const t = r.type_name || 'غير محدد';
+    types[t] = (types[t] || 0) + 1;
+  });
+  document.getElementById('k-total').innerText = rows.length;
+  document.getElementById('k-urgent').innerText = c.urgent;
+  document.getElementById('k-medium').innerText = c.medium;
+  document.getElementById('k-low').innerText = c.low + c.unknown;
+  document.getElementById('k-done').innerText = done;
+
+  // الخريطة
+  layer.clearLayers(); markers = {};
+  const located = rows.filter(r => r.latitude != null && r.longitude != null);
+  // العاجلة ترسم أخيراً لتظهر فوق غيرها
+  located.sort((a,b) => SEV_ORDER[NidaaMap.severityKey(sevOf(b))] - SEV_ORDER[NidaaMap.severityKey(sevOf(a))]);
+  NidaaMap.spread(located).forEach(p => {
+    const r = p.r;
+    const m = NidaaMap.reportMarker(p.lat, p.lng, sevOf(r)).addTo(layer);
+    m.bindPopup('<b>بلاغ #'+esc(r.report_id)+' — '+esc(r.type_name || 'غير محدد')+'</b><br>'+esc(r.title || '')+
+      '<br>الخطورة: <b>'+esc(sevOf(r) || '-')+'</b><br>📍 '+esc(r.city || '-')+'<br>الحالة: '+esc(STATUS[r.status] || r.status || '-'));
+    markers[r.report_id] = m;
+  });
+  if(firstFit && located.length){
+    const b = L.latLngBounds(located.map(r => [r.latitude, r.longitude]));
+    map.fitBounds(b.pad(0.25), {maxZoom: 7});
+    firstFit = false;
+  }
+
+  // قائمة البلاغات: الأحدث أولاً مع تقديم العاجلة
+  const feed = [...rows].sort((a,b) => {
+    const sa = SEV_ORDER[NidaaMap.severityKey(sevOf(a))], sb = SEV_ORDER[NidaaMap.severityKey(sevOf(b))];
+    const openA = (a.status === 'closed') ? 1 : 0, openB = (b.status === 'closed') ? 1 : 0;
+    return openA - openB || sa - sb || (b.report_id - a.report_id);
+  }).slice(0, 40);
+  const newIds = new Set(rows.map(r => r.report_id));
+  const el = document.getElementById('feed');
+  if(!feed.length){
+    el.innerHTML = '<div class="empty">لا توجد بلاغات بعد</div>';
+  } else {
+    el.innerHTML = feed.map(r => {
+      const k = NidaaMap.severityKey(sevOf(r));
+      const isNew = seenIds && !seenIds.has(r.report_id);
+      const date = r.created_at ? new Date(r.created_at).toLocaleString('ar-EG', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) : '';
+      return '<div class="item '+k+(isNew ? ' new' : '')+'" onclick="focusReport('+Number(r.report_id)+')">'+
+        '<div class="t">'+esc(r.title || 'بلاغ')+'</div>'+
+        '<div class="m">'+
+          '<span class="tag sev" style="background:'+NidaaMap.COLORS[k]+'">'+esc(sevOf(r) || 'غير محددة')+'</span>'+
+          '<span class="tag">'+esc(r.type_name || 'غير محدد')+'</span>'+
+          '<span class="tag">📍 '+esc(r.city || 'بدون موقع')+'</span>'+
+          '<span class="tag">'+esc(STATUS[r.status] || r.status || '')+'</span>'+
+          (date ? '<span>'+esc(date)+'</span>' : '')+
+        '</div></div>';
+    }).join('');
+  }
+  seenIds = newIds;
+  document.getElementById('feed-count').innerText = located.length + ' على الخريطة من ' + rows.length;
+
+  // الأنواع
+  const entries = Object.entries(types).sort((a,b) => b[1]-a[1]).slice(0, 6);
+  const max = Math.max(1, ...entries.map(e => e[1]));
+  document.getElementById('bars').innerHTML = entries.map(e =>
+    '<div class="bar"><div class="l"><span>'+esc(e[0])+'</span><b>'+e[1]+'</b></div><div class="track"><div class="fill" style="width:'+(e[1]/max*100)+'%"></div></div></div>'
+  ).join('') || '<span class="empty" style="padding:0">لا توجد بيانات</span>';
+
+  document.getElementById('updated').innerText = 'آخر تحديث: ' + new Date().toLocaleTimeString('ar-EG');
+}
+
+function focusReport(id){
+  const m = markers[id];
+  if(!m){ return; }
+  map.flyTo(m.getLatLng(), Math.max(map.getZoom(), 7), {duration: 0.8});
+  setTimeout(() => m.openPopup(), 850);
+}
+function toggleFull(){
+  if(!document.fullscreenElement) document.documentElement.requestFullscreen().catch(()=>{});
+  else document.exitFullscreen();
+}
+function tick(){ document.getElementById('clock').innerText = new Date().toLocaleTimeString('ar-EG', {hour:'2-digit', minute:'2-digit'}); }
+document.addEventListener('fullscreenchange', () => setTimeout(() => map.invalidateSize(), 200));
+
+tick(); setInterval(tick, 30000);
+refresh(); setInterval(refresh, 15000);
+</script>
+</body>
+</html>

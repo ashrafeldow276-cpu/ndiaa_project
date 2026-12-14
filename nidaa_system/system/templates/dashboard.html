@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>نظام نداء - لوحة المتابعة</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}" />
 <style>
 *{box-sizing:border-box;font-family:sans-serif}
 html{scroll-behavior:smooth}
@@ -31,7 +31,12 @@ input,select{width:100%;padding:11px;margin:7px 0;border:1px solid #ccc;border-r
 .modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);justify-content:center;align-items:center;padding:12px;z-index:1000}
 .modal-content{background:#fff;padding:25px;border-radius:14px;width:480px;max-width:94vw;max-height:90vh;overflow:auto}
 .notice{padding:12px;margin:15px 0;border-radius:8px;background:#e7f5ec;color:#176b39;font-weight:bold}
-#map{height:320px;border-radius:12px;margin-top:12px;z-index:1}
+#map{height:420px;border-radius:12px;margin-top:12px;z-index:1}
+#pick-bar{display:none;background:#fff7e6;border:2px dashed #f4a261;color:#7a4a00;padding:10px 14px;border-radius:10px;margin-top:10px;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-weight:bold}
+#pick-bar.on{display:flex}
+#map.picking{cursor:crosshair;outline:3px solid #f4a261}
+#map.picking .leaflet-interactive{cursor:crosshair}
+.legend-dot{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:middle;margin-inline-start:10px;border:2px solid #fff;box-shadow:0 0 0 1px #ccc}
 .table-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
 table{width:100%;min-width:680px;border-collapse:collapse;margin-top:10px}
 th,td{padding:10px;text-align:right;border-bottom:1px solid #eee;font-size:14px}
@@ -91,6 +96,7 @@ body{flex-direction:column}
 <a id="side-new-report" href="/intake" onclick="closeSidebar()">➕ بلاغ جديد</a>
 <a href="#reports-section" onclick="closeSidebar()">🔔 البلاغات</a>
 <a href="#map-section" onclick="closeSidebar()">🗺️ الخريطة</a>
+<a href="/presentation" onclick="closeSidebar()">🖥️ واجهة العرض</a>
 <a href="#reports-section" onclick="closeSidebar()">📄 التقارير</a>
 <a id="side-users-link" href="/user-page" onclick="closeSidebar()">👥 إدارة المستخدمين</a>
 </nav>
@@ -142,7 +148,14 @@ body{flex-direction:column}
 </div>
 <div id="map-section" class="box" style="margin-top:15px">
 <h3>🗺️ خريطة البلاغات - السودان</h3>
-<p>🔴 عاجلة &nbsp; 🟠 متوسطة &nbsp; 🟢 منخفضة</p>
+<p><span class="legend-dot" style="background:#e63946"></span> عاجلة <span class="legend-dot" style="background:#f4a261"></span> متوسطة <span class="legend-dot" style="background:#2a9d5c"></span> منخفضة <span class="legend-dot" style="background:#7a7a7a"></span> غير محددة</p>
+<div id="pick-bar">
+<span id="pick-text">📍 اضغط على مكان الاستغاثة في الخريطة</span>
+<span style="display:flex;gap:8px">
+<button class="btn" id="pick-save" style="background:#167a50;padding:8px 16px" onclick="savePickedLocation()" disabled>حفظ الموقع</button>
+<button class="btn" style="background:#888;padding:8px 16px" onclick="cancelPick()">إلغاء</button>
+</span>
+</div>
 <div id="map"></div>
 <p id="map-msg" style="color:#666;font-size:13px">الخرطوم - دارفور - كردفان - الجزيرة - كسلا - النيل الأبيض - الشمالية - نهر النيل</p>
 </div>
@@ -214,6 +227,7 @@ body{flex-direction:column}
 <div class="modal-content">
 <h3 id="detail-title">تفاصيل البلاغ</h3>
 <div id="detail-body"></div>
+<button class="btn" style="width:100%;margin-top:10px;background:#f4a261;color:#3a2200" onclick="startPick(CURRENT_REPORT_ID)">📍 تحديد / تعديل موقع الاستغاثة على الخريطة</button>
 <div id="assign-section">
 <hr>
 <h4>🔀 توجيه البلاغ</h4>
@@ -249,8 +263,9 @@ body{flex-direction:column}
 <button onclick="closeNotifModal()" style="width:100%;margin-top:12px;padding:10px;border:none;border-radius:8px;cursor:pointer;background:#0f2a52;color:#fff">إغلاق</button>
 </div>
 </div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
+<script src="{{ url_for('static', filename='js/nidaa_map.js') }}"></script>
 <script>
 function escapeHtml(val){
   return String(val ?? '')
@@ -621,36 +636,97 @@ function showDetails(id){
 }
 let leafletMap = null;
 let mapMarkersLayer = null;
+let MAP_MARKERS = {};
 async function loadMap(){
   if(!leafletMap){
-    leafletMap = L.map('map').setView([15.5, 32.5], 6);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(leafletMap);
+    leafletMap = NidaaMap.create('map', {zoom: 5.5});
     mapMarkersLayer = L.layerGroup().addTo(leafletMap);
+    leafletMap.on('click', onMapPick);
   } else {
     mapMarkersLayer.clearLayers();
   }
+  MAP_MARKERS = {};
   try{
     const res = await fetch('/api/reports');
     const d = await res.json();
     let count=0;
     if(d.success){
-      let reports = filterByRole(d.reports);
-      reports.forEach(r => {
-        const lat = r.latitude, lng = r.longitude;
-        if(lat && lng){
-          count++;
-          const sev = r.severity_level || '';
-          let color = sev.includes('عاجلة') ? 'red' : (sev.includes('متوسطة') ? 'orange' : 'green');
-          L.circleMarker([lat, lng], {color: color, radius: 9, fillOpacity: 0.9}).addTo(mapMarkersLayer).bindPopup('<b>'+escapeHtml(r.title || '')+'</b><br>'+escapeHtml(r.type_name || '')+' - '+escapeHtml(sev)+'<br>الجهة: '+escapeHtml(getResponsible(r.type_name, r.type_id, r.assigned_org_names))+'<br>'+escapeHtml(r.city || '')+'<br>الحالة: '+escapeHtml(r.status || ''));
-        }
+      let reports = filterByRole(d.reports).filter(r => r.latitude != null && r.longitude != null);
+      NidaaMap.spread(reports).forEach(p => {
+        const r = p.r;
+        count++;
+        const sev = r.severity_level || r.priority || '';
+        const m = NidaaMap.reportMarker(p.lat, p.lng, sev).addTo(mapMarkersLayer);
+        m.bindPopup('<b>بلاغ #'+escapeHtml(r.report_id)+'</b><br>'+escapeHtml(r.title || '')+'<br>'+escapeHtml(r.type_name || '')+' - '+escapeHtml(sev)+'<br>الجهة: '+escapeHtml(getResponsible(r.type_name, r.type_id, r.assigned_org_names))+'<br>📍 '+escapeHtml(r.city || '')+'<br><a href="#" onclick="showDetails('+Number(r.report_id)+');return false;">عرض التفاصيل</a>');
+        MAP_MARKERS[r.report_id] = m;
       });
     }
-    if(count===0) document.getElementById('map-msg').innerText = 'لسه ما في إحداثيات في البلاغات.';
-    else document.getElementById('map-msg').innerText = 'تم عرض ' + count + ' بلاغ على الخريطة';
+    const total = (window.allReports || []).length;
+    const msg = document.getElementById('map-msg');
+    if(count===0) msg.innerText = 'لا توجد بلاغات بإحداثيات بعد. افتح أي بلاغ واضغط "تحديد موقع الاستغاثة".';
+    else msg.innerText = 'تم عرض ' + count + ' بلاغ على الخريطة' + (total > count ? ' — ' + (total - count) + ' بلاغ بدون موقع (افتح البلاغ لتحديد موقعه)' : '');
   }catch(e){ console.log(e); }
+}
+// ===== تحديد موقع الاستغاثة بالضغط على الخريطة =====
+let PICK_REPORT_ID = null;
+let PICK_LATLNG = null;
+let PICK_MARKER = null;
+function startPick(reportId){
+  if(!reportId) return;
+  PICK_REPORT_ID = reportId;
+  PICK_LATLNG = null;
+  closeDetail();
+  document.getElementById('pick-text').innerText = '📍 بلاغ #' + reportId + ': اضغط على مكان الاستغاثة في الخريطة';
+  document.getElementById('pick-save').disabled = true;
+  document.getElementById('pick-bar').classList.add('on');
+  document.getElementById('map').classList.add('picking');
+  document.getElementById('map-section').scrollIntoView({behavior:'smooth', block:'start'});
+  const r = (window.allReports||[]).find(x => x.report_id == reportId);
+  if(r && r.latitude != null){ leafletMap.setView([r.latitude, r.longitude], 7); }
+  setTimeout(() => leafletMap.invalidateSize(), 300);
+}
+function onMapPick(e){
+  if(!PICK_REPORT_ID) return;
+  PICK_LATLNG = e.latlng;
+  if(PICK_MARKER) PICK_MARKER.setLatLng(e.latlng);
+  else PICK_MARKER = L.marker(e.latlng, {icon: NidaaMap.pickIcon(), draggable: true}).addTo(leafletMap)
+        .on('dragend', ev => { PICK_LATLNG = ev.target.getLatLng(); updatePickText(); });
+  updatePickText();
+  document.getElementById('pick-save').disabled = false;
+}
+function updatePickText(){
+  document.getElementById('pick-text').innerText = '📍 بلاغ #' + PICK_REPORT_ID + ': ' + PICK_LATLNG.lat.toFixed(4) + ' , ' + PICK_LATLNG.lng.toFixed(4) + ' — اسحب الدبوس للتعديل أو اضغط حفظ';
+}
+function cancelPick(){
+  PICK_REPORT_ID = null; PICK_LATLNG = null;
+  if(PICK_MARKER){ leafletMap.removeLayer(PICK_MARKER); PICK_MARKER = null; }
+  document.getElementById('pick-bar').classList.remove('on');
+  document.getElementById('map').classList.remove('picking');
+}
+async function savePickedLocation(){
+  if(!PICK_REPORT_ID || !PICK_LATLNG) return;
+  const btn = document.getElementById('pick-save');
+  btn.disabled = true;
+  try{
+    const res = await fetch('/api/reports/'+PICK_REPORT_ID+'/location', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({latitude: PICK_LATLNG.lat, longitude: PICK_LATLNG.lng})});
+    const d = await res.json();
+    if(d.ok){
+      const id = PICK_REPORT_ID;
+      cancelPick();
+      await loadReports(); await loadMap();
+      document.getElementById('map-msg').innerText = '✅ تم حفظ موقع البلاغ #' + id + ': ' + d.city;
+      if(MAP_MARKERS[id]) MAP_MARKERS[id].openPopup();
+    } else {
+      document.getElementById('pick-text').innerText = '⚠️ ' + (d.error || 'تعذر حفظ الموقع');
+      btn.disabled = false;
+    }
+  }catch(e){
+    document.getElementById('pick-text').innerText = '⚠️ تعذر الاتصال بالخادم';
+    btn.disabled = false;
+  }
 }
 loadMe();
 setInterval(() => { loadNotifCount(); loadFacebookStatus(); }, 20000);
 </script>
 </body>
-</html>
+</html>

@@ -15,6 +15,7 @@ from analysis_service import analyze_saved_posts
 from dataset.report_priority import calculate_saved_report_priority
 from db import get_connection
 from facebook_api import FacebookAuthError, get_fb_sync_status, set_fb_sync_status
+from location_service import CITY_COORDS, parse_coords, set_case_location
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY") or "CHANGE-ME-BEFORE-DEPLOYMENT"
@@ -174,6 +175,12 @@ def dashboard():
 def reports_page():
     return render_template('dashboard.html')
 
+@app.route('/presentation')
+@login_required
+def presentation_page():
+    # واجهة عرض مبسطة للمناقشة (شاشة كاملة: إحصائيات + خريطة + آخر البلاغات)
+    return render_template('presentation.html')
+
 @app.route('/user-page')
 @login_required
 def users_page():
@@ -309,40 +316,7 @@ def api_reports():
                 loc_map[loc['location_id']] = (city, lat, lng)
         except Exception as e:
             print("location fetch failed:", e)
-        city_map = {
-            'بورتسودان': (19.61, 37.22),
-            'الخرطوم': (15.50, 32.56),
-            'أمدرمان': (15.65, 32.48),
-            'امدرمان': (15.65, 32.48),
-            'أم درمان': (15.65, 32.48),
-            'ام درمان': (15.65, 32.48),
-            'الخرطوم بحري': (15.65, 32.53),
-            'بحري': (15.65, 32.53),
-            'كسلا': (15.45, 36.40),
-            'الجزيرة': (14.40, 33.52),
-            'مدني': (14.40, 33.51),
-            'ود مدني': (14.40, 33.51),
-            'سنار': (13.55, 33.63),
-            'القضارف': (14.03, 35.38),
-            'عطبرة': (17.70, 33.98),
-            'الدامر': (17.59, 33.96),
-            'شندي': (16.69, 33.43),
-            'الفاشر': (13.63, 25.35),
-            'نيالا': (12.05, 24.88),
-            'الجنينة': (13.45, 22.44),
-            'الأبيض': (13.18, 30.22),
-            'الابيض': (13.18, 30.22),
-            'كوستي': (13.16, 32.66),
-            'الدمازين': (11.79, 34.36),
-            'بابنوسة': (11.33, 27.80),
-            'الدلنج': (12.05, 29.65),
-            'كادوقلي': (11.01, 29.72),
-            'مروي': (18.47, 31.82),
-            'دنقلا': (19.17, 30.48),
-            'النهود': (12.70, 28.43),
-            'دارفور': (13.50, 24.50),
-            'كردفان': (13.00, 30.20),
-        }
+        city_map = CITY_COORDS
         for r in rows:
             original = ''
             if r.get('description'):
@@ -492,6 +466,48 @@ def update_report_status(report_id):
         if conn:
             conn.close()
 
+@app.route('/api/reports/<int:report_id>/location', methods=['POST'])
+@login_required
+def set_report_location(report_id):
+    """تحديد موقع الاستغاثة بالضغط على الخريطة."""
+    user = get_current_user()
+    if not user:
+        return jsonify({'error': 'سجل دخول أولا'}), 401
+    data = request.get_json(silent=True) or {}
+    coords = parse_coords(data.get('latitude'), data.get('longitude'))
+    if not coords:
+        return jsonify({'error': 'إحداثيات غير صالحة'}), 400
+    lat, lng = coords
+    conn = None
+    cur = None
+    try:
+        conn = get_connection()
+        cur = conn.cursor(dictionary=True)
+        cur.execute("SELECT * FROM Report WHERE report_id=%s", (report_id,))
+        rep = cur.fetchone()
+        if not rep:
+            return jsonify({'error': 'البلاغ غير موجود'}), 404
+        cur.execute("SELECT 1 FROM ReportOrganization WHERE report_id=%s AND organization_id=%s AND assignment_status='active'",
+                    (report_id, user.get('organization_id')))
+        is_assigned = cur.fetchone() is not None
+        if not is_coordinator(user) and not is_assigned:
+            return jsonify({'error': 'البلاغ غير مسند لجهتك'}), 403
+        location_id, label = set_case_location(cur, rep['case_id'], lat, lng, data.get('label'))
+        log_followup(cur, report_id, user['user_id'], 'set_location',
+                     f"تحديد موقع الاستغاثة على الخريطة: {label} ({lat}, {lng})", None, None)
+        conn.commit()
+        return jsonify({'ok': True, 'location_id': location_id, 'city': label, 'latitude': lat, 'longitude': lng})
+    except Exception as e:
+        if conn:
+            conn.rollback()
+        traceback.print_exc()
+        return jsonify({'error': f'خطأ أثناء حفظ الموقع: {e}'}), 500
+    finally:
+        if cur:
+            cur.close()
+        if conn:
+            conn.close()
+
 @app.route('/api/reports/<int:report_id>/followups', methods=['GET'])
 @login_required
 def get_followups(report_id):
@@ -604,6 +620,27 @@ def _facebook_background_poller():
 if (os.environ.get("WERKZEUG_RUN_MAIN") == "true" or not app.debug) and not os.environ.get("PYTEST_CURRENT_TEST") and "unittest" not in sys.modules:
     threading.Thread(target=_facebook_background_poller, daemon=True).start()
 
+def _print_local_links(host, port):
+    import socket
+    print("\n" + "=" * 55)
+    print(" نظام نداء يعمل الآن (بدون إنترنت)")
+    print(f"   على هذا الجهاز:  http://127.0.0.1:{port}")
+    print(f"   واجهة العرض:     http://127.0.0.1:{port}/presentation")
+    if host == '0.0.0.0':
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("10.255.255.255", 1))
+            ip = s.getsockname()[0]
+            s.close()
+            print(f"   من جوال/لابتوب على نفس الشبكة: http://{ip}:{port}")
+        except Exception:
+            pass
+    print("=" * 55 + "\n", flush=True)
+
 if __name__ == '__main__':
     port = int(os.getenv('PORT', 5000))
-    app.run(debug=False, port=port, use_reloader=False)
+    # HOST=127.0.0.1 (افتراضي): الجهاز نفسه فقط
+    # HOST=0.0.0.0: يسمح للأجهزة على نفس شبكة الواي فاي/الهوتسبوت بفتح الموقع
+    host = os.getenv('HOST', '127.0.0.1')
+    _print_local_links(host, port)
+    app.run(host=host, debug=False, port=port, use_reloader=False)
